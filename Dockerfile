@@ -1,7 +1,7 @@
 FROM node:24-alpine
 ENV NODE_ENV=production DATA_DIR=/data GAMES_DIR=/games
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json LICENSE ./
 RUN npm ci --omit=dev && npm cache clean --force && mkdir /data /games && chown node:node /data
 COPY src ./src
 USER node

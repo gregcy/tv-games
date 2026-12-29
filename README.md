@@ -49,6 +49,6 @@ npm test
 GAMES_DIR=examples npm start   # play the example
 ```
 
-## Credits
+## Licence
 
-Fonts: Alegreya and Alegreya Sans by Juan Pablo del Peral, SIL Open Font License 1.1 (the licences are next to the fonts).
+The code is under the [MIT licence](LICENSE). The fonts have their own: Alegreya and Alegreya Sans by Juan Pablo del Peral, SIL Open Font License 1.1 (the licences are next to the fonts).
