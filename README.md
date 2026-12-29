@@ -16,6 +16,7 @@ docker run -d --name tv-games -p 8200:8200 \
 The container runs as user 1000, so `data` must be writable for that user. Without Docker you need Node 24: `npm install`, then `npm start`.
 
 - **TV:** open `<PUBLIC_URL>/tv`.
+  On an Android TV there is also a small [app](tv-app/README.md) that opens it full screen and keeps the screensaver away.
 - **Phones:** scan the code on the TV, or open `PUBLIC_URL`.
 
 | Setting | Default | Meaning |

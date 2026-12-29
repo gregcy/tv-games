@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="lead">#0c0e15</color>
+  <color name="ivory">#f3ead6</color>
+  <style name="Screen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@color/lead</item>
+  </style>
+</resources>

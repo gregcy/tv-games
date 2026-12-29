@@ -22,7 +22,10 @@ setInterval(() => { const [x, y] = DRIFT[++drift % DRIFT.length]; $('drift').sty
 socket.on('connect', () => socket.timeout(2000).emitWithAck('hello', { role: 'tv' }).then(() => { $('offline').hidden = true; }, () => { if (socket.connected) socket.disconnect().connect(); }));
 socket.on('disconnect', () => { $('offline').hidden = false; });
 socket.on('connect_error', () => { $('offline').hidden = false; });
-socket.on('view', v => { view = v; render(); });
+socket.on('view', v => {
+  if (v.step !== view?.step) window.TvApp?.moved(); // our Android app (tv-app/) keeps the screensaver away for a while
+  view = v; render();
+});
 
 sound.onChange(on => { $('sound').hidden = on; });
 for (const press of ['keydown', 'pointerdown', 'click']) addEventListener(press, () => sound.unlock());

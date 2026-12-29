@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Builds out/tv-games.apk in a container. Needs only Docker.
+# The signing key is made on the first build. Keep a copy: without it, updates can't be installed over the old app.
+set -euo pipefail
+cd "$(dirname "$0")"
+keys=${TV_GAMES_KEYS:-$HOME/.config/tv-games}
+mkdir -p out "$keys" && chmod 700 "$keys"
+docker build -q -t tv-games-android - < Dockerfile >/dev/null
+docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/app:ro" -v "$PWD/out:/out" -v "$keys:/keys" -w /tmp tv-games-android bash -euo pipefail <<'INSIDE'
+umask 077
+if [ ! -f /keys/tv-app.jks ]; then
+  [ -f /keys/tv-app.password ] || head -c 24 /dev/urandom | base64 | tr -d '+/=\n' > /keys/tv-app.password
+  keytool -genkeypair -keystore /keys/tv-app.jks -storepass:file /keys/tv-app.password -alias tv-app -keyalg RSA -keysize 3072 -validity 20000 -dname "CN=tv-games" 2>/dev/null
+  echo "Made a new signing key"
+fi
+umask 022
+sdk=/sdk/platforms/android-35/android.jar
+mkdir gen classes
+aapt2 compile --dir /app/res -o res.zip
+aapt2 link res.zip -I $sdk --manifest /app/AndroidManifest.xml --java gen -o base.apk
+javac -Xlint:all,-options -Werror --release 11 -cp $sdk -d classes $(find /app/src gen -name '*.java')
+d8 --release --min-api 28 --lib $sdk --output . $(find classes -name '*.class')
+zip -q base.apk classes.dex
+zipalign -f 4 base.apk aligned.apk
+apksigner sign --ks /keys/tv-app.jks --ks-pass file:/keys/tv-app.password --out /out/tv-games.apk aligned.apk
+apksigner verify /out/tv-games.apk
+rm -f /out/*.idsig
+INSIDE
+echo "Built $PWD/out/tv-games.apk"
