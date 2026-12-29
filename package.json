@@ -1,6 +1,6 @@
 {
   "name": "tv-games",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "description": "A small server for games played on a TV with phones as controllers.",

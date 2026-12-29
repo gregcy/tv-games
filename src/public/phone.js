@@ -2,6 +2,7 @@
 import { io } from '/socket.io/socket.io.esm.min.js';
 import { h, useStyles } from './dom.js';
 import { tapGuard } from './taps.js';
+import { createShake } from './shake.js';
 
 const $ = id => document.getElementById(id);
 const socket = io({ reconnectionDelay: 300, reconnectionDelayMax: 2000, timeout: 5000 });
@@ -9,6 +10,9 @@ let view = null, busy = false, screenName = '', refresh = null, game = null;
 
 const taps = tapGuard();
 document.addEventListener('click', e => { if (taps.tooSoon()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
+const shake = createShake({ target: window, Motion: window.DeviceMotionEvent, changed: () => { if (view) render(); },
+  allowed: () => !taps.tooSoon() && !$('menu').open && socket.connected && document.visibilityState === 'visible' });
 
 // ---------- remembering who this phone is ----------
 
@@ -126,12 +130,13 @@ async function render() {
     screenName = ''; $('screen').replaceChildren();
     $('bar').querySelector('.me').textContent = view.you.name;
     if (view.stage === 'playing') stayAwake();
-    game ??= Promise.all([import('/game/phone.js'), useStyles('/game/phone.css')]).then(([m]) => m.mount($('game'), { act, newGame: () => ask('newGame', { step: view.step }) }));
+    game ??= Promise.all([import('/game/phone.js'), useStyles('/game/phone.css')]).then(([m]) => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
     const g = await game; // the view may have moved on meanwhile
     if (view.you && view.game) { const name = g.render(view); if (!$('menu').open) taps.showing(`${view.stage} ${name}`); }
     return;
   }
   document.body.style.background = '';
+  shake.when(null);
   if (!view.you && token && socket.connected) remember(null); // from a game that is no longer there
   const name = !view.you ? 'join' : view.stage;
   if (name !== screenName) {

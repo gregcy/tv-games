@@ -45,11 +45,13 @@ class Refused extends Error { refused = true; }
 
 ## The screens
 
-`tv.js` exports `mount(root)`, and `phone.js` exports `mount(root, { act, newGame })`. Both return `{ render(view) }`, which is called with every new view: `view.game` is what your `view()` returned, next to `view.stage` (`'playing'` or `'over'`), `view.players` and, on a phone, `view.you`.
+`tv.js` exports `mount(root)`, and `phone.js` exports `mount(root, { act, newGame, shake })`. Both return `{ render(view) }`, which is called with every new view: `view.game` is what your `view()` returned, next to `view.stage` (`'playing'` or `'over'`), `view.players` and, on a phone, `view.you`.
 
 - The TV's `root` is always 1920 by 1080; the engine scales it. `render(null)` means the game was left.
 - `act(action)` sends an action. Late and repeated taps are dropped.
 - On a phone, `render()` may return a name for the screen. When the name changes, taps don't count for half a second, so that a double tap can't press a button on the next screen.
+- `shake.when(fn)` calls `fn` when the phone is shaken firmly; `shake.when(null)` stops that. Set it in every `render()`, so that a shake only counts when it means something. Always offer a button as well.
+- `shake.state` is `'on'`, `'off'`, or `'ask'`: then show a button that calls `shake.ask()`, because an iPhone only gives permission after a tap. `render()` is called again when the state changes. Phones only allow this over https.
 - `/base/dom.js` has `h(tag, props, ...children)` for building pages; text is always put in as text.
 - `/base/sound.js` has `sound.tone()` and `sound.bell()`, for the TV.
 - `.body`, `.foot`, `.big` and `.quiet` in `/base/phone.css` give you the engine's own look.
