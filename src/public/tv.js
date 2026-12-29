@@ -2,6 +2,7 @@
 import { io } from '/socket.io/socket.io.esm.min.js';
 import { h, useStyles } from './dom.js';
 import { sound } from './sound.js';
+import { restAfter } from './rest.js';
 
 const $ = id => document.getElementById(id);
 const socket = io({ reconnectionDelay: 300, reconnectionDelayMax: 2000, timeout: 5000 });
@@ -19,11 +20,15 @@ const DRIFT = [[0, 0], [10, -8], [10, 8], [-10, 8], [-10, -8]];
 let drift = 0;
 setInterval(() => { const [x, y] = DRIFT[++drift % DRIFT.length]; $('drift').style.transform = `translate(${x}px, ${y}px)`; }, 30_000);
 
+// And dims it when nobody has made a move for five minutes.
+const news = restAfter(5 * 60_000, resting => document.body.classList.toggle('resting', resting));
+news(); addEventListener('keydown', news);
+
 socket.on('connect', () => socket.timeout(2000).emitWithAck('hello', { role: 'tv' }).then(() => { $('offline').hidden = true; }, () => { if (socket.connected) socket.disconnect().connect(); }));
 socket.on('disconnect', () => { $('offline').hidden = false; });
 socket.on('connect_error', () => { $('offline').hidden = false; });
 socket.on('view', v => {
-  if (v.step !== view?.step) window.TvApp?.moved(); // our Android app (tv-app/) keeps the screensaver away for a while
+  if (v.step !== view?.step) { news(); window.TvApp?.moved(); } // moved: our Android app (tv-app/) keeps the screensaver away for a while
   view = v; render();
 });
 

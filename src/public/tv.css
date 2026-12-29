@@ -1,6 +1,7 @@
 html, body { width: 100%; overflow: hidden; }
 body { font-size: 36px; line-height: 1.25; }
-#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; transition: opacity .5s; }
+.resting #stage { opacity: .3; transition-duration: 4s; }
 #drift, .layer { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 #drift { transition: transform 20s linear; }
 #lobby { display: flex; align-items: center; justify-content: center; gap: 130px; padding: 0 140px; }
