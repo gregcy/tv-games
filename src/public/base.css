@@ -1,0 +1,9 @@
+@font-face { font-family: Alegreya; font-weight: 700; src: url(fonts/Alegreya-700.woff2) format("woff2"); }
+@font-face { font-family: AlegreyaSans; font-weight: 500; src: url(fonts/AlegreyaSans-500.woff2) format("woff2"); }
+@font-face { font-family: AlegreyaSans; font-weight: 700; src: url(fonts/AlegreyaSans-700.woff2) format("woff2"); }
+:root { --lead: #0c0e15; --ivory: #f3ead6; --stone: #aaa598; --line: #2a2d38; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--lead); }
+body { color: var(--ivory); font-family: AlegreyaSans, sans-serif; font-weight: 500; }
+h1, h2 { font-family: Alegreya, serif; font-weight: 700; line-height: 1.08; text-wrap: balance; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

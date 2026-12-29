@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TV</title>
+<link rel="icon" href="data:,">
+<!-- minimum-scale: without it the Shield zooms out to fit the 1920 px stage and reports the wrong size -->
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1">
+<link rel="stylesheet" href="/base/base.css">
+<link rel="stylesheet" href="/base/tv.css">
+</head>
+<body>
+<div id="stage">
+  <div id="drift">
+    <div id="lobby" class="layer" hidden><div id="qr"></div><div><h1></h1><p>Scan the code with your phone, or go to<br><span class="address"></span></p><ul></ul></div><div id="credit"></div></div>
+    <div id="welcome" class="layer" hidden><h1>Welcome back</h1><p>Choose on a phone whether to carry on with your game.</p></div>
+    <div id="game" class="layer" hidden></div>
+  </div>
+  <div id="sound" role="status" hidden>Press OK on the remote for sound</div>
+  <div id="offline" role="status" hidden>Reconnecting…</div>
+</div>
+<script type="module" src="/base/tv.js"></script>
+</body>
+</html>

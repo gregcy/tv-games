@@ -1,0 +1,59 @@
+# Making a game
+
+A game is a folder named after its id:
+
+```
+my-game/
+  game.js        the rules, as a default export
+  public/        phone.js, phone.css, tv.js, tv.css, and anything else the screens need
+```
+
+It must not need `node_modules`: use what Node and the engine provide.
+
+## game.js
+
+```js
+export default {
+  engine: 1,                     // the version of this agreement
+  id: 'my-game',                 // the same as the folder
+  name: 'My game', credit: '',   // the credit is shown on the TV while people join
+  minPlayers: 2, maxPlayers: 4,
+  settings: [{ key: 'length', label: 'Length', options: [['short', 'Short'], ['long', 'Long']], default: 'short' }],
+  publicDir: new URL('./public/', import.meta.url),
+  create({ db, random, now, log }) { return { ready, start, act, view, isOver, close }; }
+};
+```
+
+`db` is the game's own SQLite file (`node:sqlite`). The engine uses a table called `saved` in it; add others as you like.
+
+| Function | What it does |
+|---|---|
+| `ready()` | `null`, or why a game can't start yet |
+| `start({ players, settings })` | The first state. Players are `{ id, name, colour }`; `colour` is a number from 0 |
+| `act(state, playerId, action)` | The next state. Never change the old one |
+| `view(state, viewer)` | What one screen may see. `viewer` is `{ kind: 'tv' }` or `{ kind: 'phone', playerId }`, where `playerId` can be `null`. Leave out anything secret |
+| `isOver(state)` | Whether the game has ended |
+| `close()` | The server is stopping |
+
+The state is saved as JSON after every action, before any screen hears of it.
+
+To refuse an action, throw an error with `refused: true`. The player sees its message. Any other error is logged, and nothing changes.
+
+```js
+class Refused extends Error { refused = true; }
+```
+
+## The screens
+
+`tv.js` exports `mount(root)`, and `phone.js` exports `mount(root, { act, newGame })`. Both return `{ render(view) }`, which is called with every new view: `view.game` is what your `view()` returned, next to `view.stage` (`'playing'` or `'over'`), `view.players` and, on a phone, `view.you`.
+
+- The TV's `root` is always 1920 by 1080; the engine scales it. `render(null)` means the game was left.
+- `act(action)` sends an action. Late and repeated taps are dropped.
+- On a phone, `render()` may return a name for the screen. When the name changes, taps don't count for half a second, so that a double tap can't press a button on the next screen.
+- `/base/dom.js` has `h(tag, props, ...children)` for building pages; text is always put in as text.
+- `/base/sound.js` has `sound.tone()` and `sound.bell()`, for the TV.
+- `.body`, `.foot`, `.big` and `.quiet` in `/base/phone.css` give you the engine's own look.
+
+## Testing
+
+`testing.js` starts a server and plays over real connections. See `test/app.test.js`.

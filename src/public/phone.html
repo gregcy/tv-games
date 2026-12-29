@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Join the game</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0e15">
+<link rel="stylesheet" href="/base/base.css">
+<link rel="stylesheet" href="/base/phone.css">
+</head>
+<body>
+<main id="app">
+  <div id="bar" hidden><span class="me"></span><button class="menu" type="button">Menu</button></div>
+  <div id="screen"></div>
+  <div id="game" hidden></div>
+</main>
+<div id="offline" role="status" hidden>Reconnecting…</div>
+<div id="notice" role="alert" hidden></div>
+<dialog id="menu">
+  <h2>Start a new game?</h2>
+  <p>This ends the game you’re playing. Start a new one?</p>
+  <div class="foot"><button class="big" type="button" data-new>Start a new game</button><button class="quiet" type="button" data-back>Keep playing</button></div>
+</dialog>
+<script type="module" src="/base/phone.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Copies a game to a server's games folder, or updates it there, and restarts the server.
+#   ./install-game <game folder> <host>:<games folder> [container]
+#   ./install-game <game folder> <games folder> [container]
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,4s/^# \{0,1\}//p' "$0"; exit 2; }
+source=$(cd "$1" && pwd) target=${2%/} container=${3:-} id=$(basename "$(cd "$1" && pwd)")
+[ -f "$source/game.js" ] || { echo "$source has no game.js, so it is not a game" >&2; exit 1; }
+[[ $id =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "“$id” can't be a game's name: use small letters, numbers and dashes" >&2; exit 1; }
+[[ -n $target && $target != *: ]] || { echo "Say which games folder to copy to" >&2; exit 1; }
+
+# Only this game's own folder is replaced. Saved games live elsewhere and are not touched.
+rsync -rt --delete --chmod=D755,F644 --exclude node_modules --exclude .git "$source/" "$target/$id/"
+echo "Copied “$id” to $target/$id"
+if [ -n "$container" ]; then
+  if [[ $target == *:* ]]; then ssh "${target%%:*}" docker restart "$(printf %q "$container")"; else docker restart "$container"; fi >/dev/null
+  echo "Restarted $container"
+fi
