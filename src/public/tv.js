@@ -1,6 +1,7 @@
 // The TV page: the start screen, fitting the picture, staying connected. The game's own screen comes from /game/tv.js.
 import { io } from '/socket.io/socket.io.esm.min.js';
-import { h, useStyles } from './dom.js';
+import { h } from './dom.js';
+import { loadGame } from './load.js';
 import { sound } from './sound.js';
 import { restAfter } from './rest.js';
 
@@ -47,7 +48,7 @@ async function render() {
     $('credit').textContent = view.credit;
   }
   if (!playing) { if (game) (await game).render(null); return; }
-  game ??= Promise.all([import('/game/tv.js'), useStyles('/game/tv.css')]).then(([m]) => m.mount($('game')));
+  game ??= loadGame('tv', socket).then(m => m.mount($('game')));
   const g = await game;
   if (view.game) g.render(view);
 }

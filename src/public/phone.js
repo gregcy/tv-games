@@ -1,6 +1,8 @@
 // The phone page: joining, the lobby, staying connected. The game's own screens are loaded from /game/phone.js.
 import { io } from '/socket.io/socket.io.esm.min.js';
-import { h, useStyles } from './dom.js';
+import { h } from './dom.js';
+import { loadGame } from './load.js';
+import { keepAwake } from './awake.js';
 import { tapGuard } from './taps.js';
 import { createShake } from './shake.js';
 
@@ -62,11 +64,7 @@ async function wake() {
 document.addEventListener('visibilitychange', wake);
 addEventListener('pageshow', e => { if (e.persisted) wake(); });
 
-let lock = null;
-async function stayAwake() { // only possible over https
-  if (!view?.you || view.stage !== 'playing' || lock || !navigator.wakeLock) return;
-  try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch { lock = null; }
-}
+const awake = keepAwake(navigator.wakeLock), stayAwake = () => awake(Boolean(view?.you) && view.stage === 'playing');
 
 // ---------- the screens ----------
 
@@ -141,6 +139,7 @@ $('bar').querySelector('.menu').addEventListener('click', openMenu);
 
 async function render() {
   document.title = view.gameName;
+  stayAwake();
   const playing = view.you && (view.stage === 'playing' || view.stage === 'over');
   $('bar').hidden = !playing; $('game').hidden = !playing; $('screen').hidden = playing;
   if ((view.stage === 'lobby' || !view.you) && $('menu').open) $('menu').close();
@@ -148,8 +147,7 @@ async function render() {
   if (playing) {
     screenName = ''; $('screen').replaceChildren();
     $('bar').querySelector('.me').textContent = view.you.name;
-    if (view.stage === 'playing') stayAwake();
-    game ??= Promise.all([import('/game/phone.js'), useStyles('/game/phone.css')]).then(([m]) => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
+    game ??= loadGame('phone', socket).then(m => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
     const g = await game; // the view may have moved on meanwhile
     if (view.you && view.game) { const name = g.render(view); if (!$('menu').open) taps.showing(`${view.stage} ${name}`); }
     return;
