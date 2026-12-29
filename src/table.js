@@ -56,6 +56,24 @@ export class Table {
     this.#change({ players: this.#state.players.filter(p => p !== player) });
   }
 
+  /** Takes somebody out: in the lobby a name whose phone has gone, in a game anybody, as long as enough stay. */
+  remove(token, step, playerId) {
+    this.#turn(token, step);
+    const { players, stage, asking, game } = this.#state, player = players.find(p => p.id === playerId), { minPlayers } = this.#definition;
+    need(player, 'That player is not in this game');
+    const left = { players: players.filter(p => p !== player) };
+    if (stage === 'lobby') need(!this.#connected.has(playerId), `${player.name}'s phone is still connected`);
+    else {
+      need(stage === 'playing' && !asking);
+      need(this.#game.remove, "This game can't go on without a player");
+      need(players.length > minPlayers, `This game needs ${minPlayers} players. Start a new one instead.`);
+      left.game = this.#game.remove(game, playerId);
+      left.stage = this.#game.isOver(left.game) ? 'over' : 'playing';
+    }
+    this.#change(left);
+    this.#connected.delete(playerId);
+  }
+
   setConnected(playerId, connected) {
     if (connected) { this.arrive(); this.#connected.add(playerId); this.#awaySince = null; }
     else if (this.#connected.delete(playerId) && !this.#connected.size) this.#awaySince = this.#now();
@@ -116,6 +134,7 @@ export class Table {
       gameName: d.name, credit: d.credit, minPlayers: d.minPlayers, maxPlayers: d.maxPlayers, settings: d.settings, chosen: this.#chosen(),
       notReady: this.#game.ready(),
       players: players.map(shown),
+      canRemove: stage === 'playing' && !asking && players.length > d.minPlayers && Boolean(this.#game.remove),
       you: you && shown(you),
       game: game && this.#game.view(game, viewer.kind === 'phone' ? { kind: 'phone', playerId: you?.id ?? null } : { kind: 'tv' })
     };

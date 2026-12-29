@@ -77,7 +77,7 @@ withApp('leaving the lobby frees the place', async app => {
 
 withApp('nonsense does not stop the server', async app => {
   const { ben, ann } = await twoPlayers(app);
-  for (const name of ['hello', 'join', 'claim', 'start', 'act', 'resume', 'newGame'])
+  for (const name of ['hello', 'join', 'claim', 'start', 'act', 'resume', 'newGame', 'remove'])
     for (const data of [null, 'text', 7, [], {}, { step: -1, action: null }, { name: {} }, { role: 'cat' }])
       assert.equal((await ann.ask(name, data)).ok, false, name + JSON.stringify(data));
   assert.equal((await ann.act(null)).ok, false);
@@ -114,6 +114,20 @@ withApp('serves the pages', async app => {
   assert.deepEqual((await get('/healthz')).slice(0, 3), [200, 'text/plain; charset=utf-8', 'ok']);
   for (const path of ['/', '/tv', '/base/phone.js', '/base/tv.js', '/base/base.css', '/game/phone.js', '/game/tv.js']) assert.equal((await get(path))[0], 200, path);
   for (const path of ['/base/../app.js', '/base/%2e%2e/app.js', '/game/..%2fgame.js', '/nothing']) assert.equal((await get(path))[0], 404, path);
+});
+
+withApp('a removed phone goes back to the join screen, the others play on', async app => {
+  const { tv, ben, ann } = await (async () => {
+    const [tv, ben, ann, cy] = [await screen(app.url, 'tv'), await screen(app.url, 'phone'), await screen(app.url, 'phone'), await screen(app.url, 'phone')];
+    for (const [s, name] of [[ben, 'Ben'], [ann, 'Ann'], [cy, 'Cy']]) s.id = (await s.must('join', { name })).playerId;
+    await until(() => ben.view.players.length === 3); await ben.must('start', { step: ben.view.step });
+    await until(() => ann.view.stage === 'playing' && cy.view.stage === 'playing' && ben.view.stage === 'playing');
+    await ann.must('remove', { step: ann.view.step, playerId: cy.id });
+    await until(() => cy.view.you === null, 'the removed phone to hear of it');
+    return { tv, ben, ann };
+  })();
+  await until(() => ben.view.players.length === 2 && tv.view.players.length === 2);
+  assert.equal((await ben.act({ type: 'buzz' })).ok, true);
 });
 
 test('a game survives a restart, and the phones are recognised', async () => {

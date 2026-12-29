@@ -14,6 +14,7 @@ export default {
       if (action?.type !== 'buzz' || this.isOver(state)) throw new Refused('Not now');
       return { scores: { ...state.scores, [playerId]: state.scores[playerId] + 1 } };
     },
+    remove(state, playerId) { const { [playerId]: gone, ...scores } = state.scores; return { scores }; },
     view: state => state,
     isOver: state => Object.values(state.scores).some(n => n >= 3),
     close() {}

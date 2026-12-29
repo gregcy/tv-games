@@ -99,7 +99,8 @@ const screens = {
     }))));
     const update = () => {
       for (const [b, key, value] of options) b.setAttribute('aria-pressed', String(view.chosen[key] === value));
-      people.replaceChildren(...view.players.map(p => h('li', {}, p.name, h('small', {}, p.id === view.you.id ? 'you' : p.connected ? '' : 'phone is away'))));
+      people.replaceChildren(...view.players.map(p => h('li', {}, p.name, h('small', {}, p.id === view.you.id ? 'you' : p.connected ? '' : 'phone is away'),
+        p.id !== view.you.id && !p.connected && button('Remove', () => ask('remove', { step: view.step, playerId: p.id }), 'quiet'))));
       const missing = view.minPlayers - view.players.length;
       why.textContent = missing > 0 ? `Waiting for ${missing === 1 ? 'one more player' : missing + ' more players'}` : view.notReady ?? '';
       why.hidden = !why.textContent;
@@ -111,20 +112,38 @@ const screens = {
 
   resume() {
     return [h('div', { class: 'body' }, h('h1', {}, 'Welcome back'), h('p', {}, 'You have an unfinished game.')),
-      h('div', { class: 'foot' }, button('Carry on', () => ask('resume', { step: view.step })), button('Start a new game', openMenu, 'quiet')), () => {}];
+      h('div', { class: 'foot' }, button('Carry on', () => ask('resume', { step: view.step })), button('Start a new game', confirmNew, 'quiet')), () => {}];
   }
 };
 
-function openMenu() { $('menu').showModal(); taps.showing('menu'); }
+// ---------- the menu, over everything else ----------
+
+function closeMenu() { $('menu').close(); render(); }
+function showMenu(name, title, text, ...buttons) {
+  $('menu').replaceChildren(h('div', {}, h('h2', {}, title), text && h('p', {}, text), h('div', { class: 'foot' }, buttons, button('Keep playing', closeMenu, 'quiet'))));
+  if (!$('menu').open) $('menu').showModal();
+  taps.showing('menu ' + name);
+}
+function openMenu() {
+  if (!view.canRemove) return confirmNew();
+  showMenu('choice', 'Menu', null, button('Remove a player', chooseWho), button('Start a new game', confirmNew));
+}
+function confirmNew() {
+  showMenu('new', 'Start a new game?', 'This ends the game you’re playing. Start a new one?', button('Start a new game', async () => { closeMenu(); await ask('newGame', { step: view.step }); }));
+}
+function chooseWho() {
+  showMenu('who', 'Who is leaving?', null, ...view.players.map(p => button(p.id === view.you.id ? `${p.name} (you)` : p.name, () => confirmRemove(p))));
+}
+function confirmRemove(p) {
+  showMenu('remove', `Remove ${p.name}?`, 'The game goes on without them. They can’t come back into it.', button(`Remove ${p.name}`, async () => { closeMenu(); await ask('remove', { step: view.step, playerId: p.id }); }));
+}
 $('bar').querySelector('.menu').addEventListener('click', openMenu);
-$('menu').querySelector('[data-back]').addEventListener('click', () => { $('menu').close(); render(); });
-$('menu').querySelector('[data-new]').addEventListener('click', async () => { $('menu').close(); await ask('newGame', { step: view.step }); });
 
 async function render() {
   document.title = view.gameName;
   const playing = view.you && (view.stage === 'playing' || view.stage === 'over');
   $('bar').hidden = !playing; $('game').hidden = !playing; $('screen').hidden = playing;
-  if (view.stage === 'lobby' && $('menu').open) $('menu').close();
+  if ((view.stage === 'lobby' || !view.you) && $('menu').open) $('menu').close();
 
   if (playing) {
     screenName = ''; $('screen').replaceChildren();

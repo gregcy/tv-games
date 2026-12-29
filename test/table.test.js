@@ -168,3 +168,55 @@ test('no view contains a token', () => {
     for (const { token } of [ben, ann]) assert.ok(!text.includes(token));
   }
 });
+
+function three() {
+  const s = setup(), [ben, ann, cy] = ['Ben', 'Ann', 'Cy'].map(name => s.table.join(name)), step = () => s.table.view(TV).step;
+  for (const p of [ben, ann, cy]) s.table.setConnected(p.playerId, true);
+  s.table.start(ben.token, step());
+  return { ...s, ben, ann, cy, step };
+}
+
+test('anybody can remove a player from a game, and it goes on without them', () => {
+  const { table, ben, ann, cy, step, make } = three();
+  table.act(ben.token, step(), { type: 'buzz' });
+  assert.equal(table.view(TV).canRemove, true);
+  table.remove(ben.token, step(), cy.playerId);
+  for (const t of [table, make()]) {
+    const view = t.view(TV);
+    assert.deepEqual(view.players.map(p => p.name), ['Ben', 'Ann']);
+    assert.deepEqual(view.game.scores, { [ben.playerId]: 1, [ann.playerId]: 0 });
+  }
+  assert.equal(table.view(phone(cy.token)).you, null);
+  refused(() => table.act(cy.token, step(), { type: 'buzz' }));
+  refused(() => table.join('Cy'), 'A game is already going');
+});
+
+test('a game keeps the players it needs', () => {
+  const { table, ben, ann, step } = playing();
+  assert.equal(table.view(TV).canRemove, false);
+  refused(() => table.remove(ben.token, step(), ann.playerId), 'This game needs 2 players. Start a new one instead.');
+});
+
+test('removing is refused to strangers, late taps, and for nobody', () => {
+  const { table, ben, cy, step } = three();
+  refused(() => table.remove('nonsense', step(), cy.playerId));
+  refused(() => table.remove(ben.token, step() - 1, cy.playerId), 'stale');
+  for (const id of ['nobody', null, undefined, {}]) refused(() => table.remove(ben.token, step(), id), 'That player is not in this game');
+});
+
+test('a game that cannot go on without a player says so', () => {
+  const definition = { ...buzzer, create: options => { const { remove, ...game } = buzzer.create(options); return game; } };
+  const s = setup({ definition }), [ben, , cy] = ['Ben', 'Ann', 'Cy'].map(name => s.table.join(name));
+  s.table.start(ben.token, s.table.view(TV).step);
+  assert.equal(s.table.view(TV).canRemove, false);
+  refused(() => s.table.remove(ben.token, s.table.view(TV).step, cy.playerId), "This game can't go on without a player");
+});
+
+test('in the lobby only somebody whose phone is away can be removed', () => {
+  const { table } = setup(), ben = table.join('Ben'), ann = table.join('Ann'), step = () => table.view(TV).step;
+  for (const p of [ben, ann]) table.setConnected(p.playerId, true);
+  refused(() => table.remove(ben.token, step(), ann.playerId), "Ann's phone is still connected");
+  table.setConnected(ann.playerId, false);
+  table.remove(ben.token, step(), ann.playerId);
+  assert.deepEqual(table.view(TV).players.map(p => p.name), ['Ben']);
+});

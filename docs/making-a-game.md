@@ -33,6 +33,7 @@ export default {
 | `act(state, playerId, action)` | The next state. Never change the old one |
 | `view(state, viewer)` | What one screen may see. `viewer` is `{ kind: 'tv' }` or `{ kind: 'phone', playerId }`, where `playerId` can be `null`. Leave out anything secret |
 | `isOver(state)` | Whether the game has ended |
+| `remove(state, playerId)` | Optional: the state without this player, who has gone home. Without it nobody can be removed |
 | `close()` | The server is stopping |
 
 The state is saved as JSON after every action, before any screen hears of it.

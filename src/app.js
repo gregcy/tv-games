@@ -68,6 +68,7 @@ export async function createApp({ definition, dataFile, publicUrl, random, now, 
       return { token, playerId };
     },
     leave(socket) { table.leave(socket.data.token); },
+    remove(socket, { step, playerId }) { table.remove(socket.data.token, step, playerId); },
     set(socket, { step, key, value }) { table.set(socket.data.token, step, key, value); },
     start(socket, { step }) { table.start(socket.data.token, step); },
     act(socket, { step, action }) { table.act(socket.data.token, step, action); },
