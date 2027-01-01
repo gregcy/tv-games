@@ -2,7 +2,7 @@
 
 A small server for games on the TV with phones as controllers, for a home network. It looks after everything that isn't the game itself: joining with a QR code, reconnecting, saving after every move, the lobby and its settings, and sound.
 
-It comes without games. A game is a folder that you copy into the `games` folder.
+It comes without games. A game is a folder that you copy into the `games` folder. With several installed, any phone chooses which one to play, in the lobby.
 
 ## Run it
 
@@ -22,9 +22,9 @@ The container runs as user 1000, so `data` must be writable for that user. Witho
 | Setting | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:<PORT>` | The address phones use; it goes into the QR code |
-| `GAME` | the only one installed | Which game to play, if there are several |
+| `GAME` | the first by name | The game that is chosen at the very first start. After that the lobby decides |
 | `GAMES_DIR` | `./games`, in Docker `/games` | Where the games are |
-| `DATA_DIR` | `./data`, in Docker `/data` | Where each game's `<id>.sqlite` is kept |
+| `DATA_DIR` | `./data`, in Docker `/data` | Where each game's `<id>.sqlite` is kept, and `_table.sqlite` with the players and the game being played |
 | `PORT` | `8200` | Port to listen on |
 
 There is no login: anyone who can reach the address can play. Keep it on your own network.
@@ -35,7 +35,7 @@ There is no login: anyone who can reach the address can play. Keep it on your ow
 ./install-game path/to/a-game server:/path/to/games tv-games
 ```
 
-This copies the folder over SSH and restarts the container called `tv-games`. Run it again to update the game; saved games stay. To try it with the example, use `examples/buzzer`.
+This copies the folder over SSH and restarts the container called `tv-games`. Run it again to update the game; saved games stay, and open pages reload by themselves. A game that can't run is shown in the lobby with the reason, and doesn't stop the others. To try it with the example, use `examples/buzzer`.
 
 **A game is a program that runs on your server.** Only install ones you trust.
 

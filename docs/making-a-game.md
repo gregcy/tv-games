@@ -1,6 +1,6 @@
 # Making a game
 
-A game is a folder named after its id:
+A game is a folder named after its id, which may have small letters, numbers and dashes:
 
 ```
 my-game/
@@ -49,6 +49,7 @@ class Refused extends Error { refused = true; }
 `tv.js` exports `mount(root)`, and `phone.js` exports `mount(root, { act, newGame, shake })`. Both return `{ render(view) }`, which is called with every new view: `view.game` is what your `view()` returned, next to `view.stage` (`'playing'` or `'over'`), `view.players` and, on a phone, `view.you`.
 
 - The TV's `root` is always 1920 by 1080; the engine scales it. `render(null)` means the game was left.
+- Other games may be played in between. `mount` is called once; while another game or the lobby is showing, `root` is not in the page and your styles don't apply. Both come back for the next `render()`.
 - `act(action)` sends an action. Late and repeated taps are dropped.
 - On a phone, `render()` may return a name for the screen. When the name changes, taps don't count for half a second, so that a double tap can't press a button on the next screen.
 - `shake.when(fn)` calls `fn` when the phone is shaken firmly; `shake.when(null)` stops that. Set it in every `render()`, so that a shake only counts when it means something. Always offer a button as well.
@@ -59,4 +60,4 @@ class Refused extends Error { refused = true; }
 
 ## Testing
 
-`testing.js` starts a server and plays over real connections. See `test/app.test.js`.
+`testing.js` starts a server and plays over real connections. See `test/app.test.js`. `test/games/counter/` is a second tiny game, with a setting.
