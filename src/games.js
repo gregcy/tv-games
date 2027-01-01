@@ -67,16 +67,3 @@ export function whyNoGame(games) {
   const broken = games.find(g => g.problem);
   return broken ? `${broken.name} can’t run: ${broken.problem}` : 'No game is installed yet';
 }
-
-/** Which game to play: the one asked for, or the only one that can run. Otherwise a message for the screens. */
-export function chooseGame(found, wanted) {
-  const usable = found.filter(g => g.definition), broken = found.filter(g => g.problem);
-  const why = g => ({ message: `“${g.id}” can’t run: ${g.problem}` });
-  if (wanted) {
-    const game = found.find(g => g.id === wanted);
-    return !game ? { message: `There is no game called “${wanted}” here` } : game.problem ? why(game) : game;
-  }
-  if (usable.length === 1) return usable[0];
-  if (usable.length) return { message: `Several games are installed: ${usable.map(g => g.id).join(', ')}. Set GAME to choose one` };
-  return broken.length ? why(broken[0]) : { message: 'No game is installed yet' };
-}

@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import buzzer from '../examples/buzzer/game.js';
+import counter from './games/counter/game.js';
+import { startGames } from '../src/games.js';
 import { startApp, screen, twoPlayers, until } from '../testing.js';
 
 const withApp = (name, fn, options = { definition: buzzer }) => test(name, async () => {
@@ -112,8 +114,8 @@ test('the lobby hears when the game becomes ready', async () => {
 withApp('serves the pages', async app => {
   const get = async path => { const r = await fetch(app.url + path); return [r.status, r.headers.get('content-type'), await r.text()]; };
   assert.deepEqual((await get('/healthz')).slice(0, 3), [200, 'text/plain; charset=utf-8', 'ok']);
-  for (const path of ['/', '/tv', '/base/phone.js', '/base/tv.js', '/base/base.css', '/game/phone.js', '/game/tv.js']) assert.equal((await get(path))[0], 200, path);
-  for (const path of ['/base/../app.js', '/base/%2e%2e/app.js', '/game/..%2fgame.js', '/nothing']) assert.equal((await get(path))[0], 404, path);
+  for (const path of ['/', '/tv', '/base/phone.js', '/base/tv.js', '/base/base.css', '/game/buzzer/phone.js', '/game/buzzer/tv.js']) assert.equal((await get(path))[0], 200, path);
+  for (const path of ['/base/../app.js', '/base/%2e%2e/app.js', '/game/phone.js', '/game/buzzer/..%2fgame.js', '/game/buzzer/../../game.js', '/game/counter/phone.js', '/nothing']) assert.equal((await get(path))[0], 404, path);
 });
 
 withApp('a removed phone goes back to the join screen, the others play on', async app => {
@@ -142,4 +144,58 @@ test('a game survives a restart, and the phones are recognised', async () => {
     const back = await screen(app.url, 'phone', ben.token);
     assert.deepEqual([back.view.you.name, back.view.stage, back.view.game], ['Ben', 'playing', before]);
   } finally { await app.close(); rmSync(dir, { recursive: true }); }
+});
+
+// ---------- several games ----------
+
+const twoGames = options => startApp({ games: startGames([buzzer, counter].map(definition => ({ id: definition.id, name: definition.name, definition })), { dataFile: () => ':memory:' }), ...options });
+
+test('people switch from one game to another and play both', async () => {
+  const app = await twoGames();
+  try {
+    const { tv, ben, ann } = await twoPlayers(app), all = [tv, ben, ann], ids = ben.view.players.map(p => p.id);
+    const together = async (who, name, data) => { const { step } = who.view; await who.must(name, { step, ...data }); await Promise.all(all.map(s => s.at(step + 1))); };
+    for (let i = 0; i < 3; i++) await together(ben, 'act', { action: { type: 'buzz' } });
+    assert.equal(tv.view.stage, 'over');
+    await together(ann, 'newGame');
+    await together(ann, 'choose', { game: 'counter' });
+    assert.deepEqual(all.map(s => s.view.gameName), ['Counter', 'Counter', 'Counter']);
+    await together(ben, 'start');
+    for (const who of [ben, ann]) await together(who, 'act', { action: { type: 'count' } });
+    assert.deepEqual([tv.view.stage, tv.view.game.count, tv.view.players.map(p => p.id)], ['over', 2, ids]);
+  } finally { await app.close(); }
+});
+
+test('when one phone starts and another chooses, one counts', async () => {
+  const app = await twoGames();
+  try {
+    const ben = await screen(app.url, 'phone'), ann = await screen(app.url, 'phone');
+    await ben.must('join', { name: 'Ben' }); await ann.must('join', { name: 'Ann' });
+    await until(() => ben.view.players.length === 2); const { step } = ben.view;
+    const replies = await Promise.all([ben.ask('start', { step }), ann.ask('choose', { step, game: 'counter' })]);
+    assert.equal(replies.filter(r => r.ok).length, 1);
+    assert.equal(replies.find(r => !r.ok).reason, 'stale');
+  } finally { await app.close(); }
+});
+
+test('each game has its own files', async () => {
+  const app = await twoGames();
+  try {
+    const [a, b] = await Promise.all(['buzzer', 'counter'].map(async id => { const r = await fetch(`${app.url}/game/${id}/phone.js`); assert.equal(r.status, 200); return r.text(); }));
+    assert.notEqual(a, b);
+  } finally { await app.close(); }
+});
+
+test('every view carries the mark', async () => {
+  const app = await twoGames({ mark: 'abc' });
+  try { for (const role of ['tv', 'phone']) assert.equal((await screen(app.url, role)).view.mark, 'abc'); } finally { await app.close(); }
+});
+
+test('closing closes every game, once', async () => {
+  const closed = [], noisy = d => ({ ...d, create: () => ({ ...d.create(), close: () => closed.push(d.id) }) });
+  const games = startGames([buzzer, counter].map(d => ({ id: d.id, name: d.name, definition: noisy(d) })), { dataFile: () => ':memory:' });
+  const app = await startApp({ games });
+  await app.close(); await app.close();
+  assert.deepEqual(closed.sort(), ['buzzer', 'counter']);
+  for (const { store } of games) assert.throws(() => store.load());
 });

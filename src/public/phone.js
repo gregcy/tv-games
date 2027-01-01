@@ -147,7 +147,7 @@ async function render() {
   if (playing) {
     screenName = ''; $('screen').replaceChildren();
     $('bar').querySelector('.me').textContent = view.you.name;
-    game ??= loadGame('phone', socket).then(m => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
+    game ??= loadGame('phone', view.gameId, socket).then(m => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
     const g = await game; // the view may have moved on meanwhile
     if (view.you && view.game) { const name = g.render(view); if (!$('menu').open) taps.showing(`${view.stage} ${name}`); }
     return;

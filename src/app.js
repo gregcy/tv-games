@@ -10,10 +10,14 @@ import { Refused } from './refused.js';
 
 const PAGES = fileURLToPath(new URL('./public/', import.meta.url));
 
-export async function createApp({ definition, dataFile, publicUrl, random, now, log, gameOptions = {}, readyEvery = 2000 }) {
-  const store = openStore(dataFile);
-  const game = definition.create({ ...gameOptions, db: store.db, random, now, log });
-  const table = new Table({ games: [{ id: definition.id, name: definition.name, definition, game }], store, now });
+/**
+ * Either `games`, as startGames() returns them, with a file for the table. Or a single `definition` with one `dataFile` for
+ * both, which is all a game's own tests need. See Table for `previous` and `first`, and mark.js for `mark`.
+ */
+export async function createApp({ games, tableFile = ':memory:', previous, first, definition, dataFile, gameOptions = {}, mark = '', publicUrl, random, now, log, readyEvery = 2000 }) {
+  const store = openStore(games ? tableFile : dataFile);
+  games ??= [{ id: definition.id, name: definition.name, definition, store, game: definition.create({ ...gameOptions, db: store.db, random, now, log }) }];
+  const table = new Table({ games, store, now, first, previous });
   const forTv = { joinUrl: publicUrl, qr: (await QRCode.toString(publicUrl, { type: 'svg', margin: 2 })).trim() };
 
   const web = express();
@@ -22,7 +26,7 @@ export async function createApp({ definition, dataFile, publicUrl, random, now, 
   web.get('/', (_, reply) => reply.sendFile('phone.html', { root: PAGES }));
   web.get('/tv', (_, reply) => reply.sendFile('tv.html', { root: PAGES }));
   web.use('/base', express.static(PAGES, { index: false }));
-  web.use('/game', express.static(fileURLToPath(definition.publicDir), { index: false }));
+  for (const { id, definition } of games) if (definition) web.use(`/game/${id}`, express.static(fileURLToPath(definition.publicDir), { index: false }));
 
   const http = createServer(web);
   const io = new Server(http, { maxHttpBufferSize: 16 * 1024 });
@@ -31,14 +35,14 @@ export async function createApp({ definition, dataFile, publicUrl, random, now, 
 
   function show(socket) {
     const { role, token } = socket.data;
-    if (role === 'tv') socket.emit('view', { ...table.view({ kind: 'tv' }), ...forTv });
-    if (role === 'phone') socket.emit('view', table.view({ kind: 'phone', token }));
+    if (role === 'tv') socket.emit('view', { ...table.view({ kind: 'tv' }), ...forTv, mark });
+    if (role === 'phone') socket.emit('view', { ...table.view({ kind: 'phone', token }), mark });
   }
   function showAll() { for (const socket of io.of('/').sockets.values()) show(socket); }
 
-  // The table doesn't know when the game becomes ready to start, so look now and then.
-  let reason = game.ready();
-  const readyTimer = setInterval(() => { if (reason !== (reason = game.ready())) showAll(); }, readyEvery);
+  // The table doesn't hear when the game becomes ready to start, so look now and then.
+  let reason = table.notReady;
+  const readyTimer = setInterval(() => { if (reason !== (reason = table.notReady)) showAll(); }, readyEvery);
 
   // ---------- what a screen may ask ----------
 
@@ -70,6 +74,7 @@ export async function createApp({ definition, dataFile, publicUrl, random, now, 
     leave(socket) { table.leave(socket.data.token); },
     remove(socket, { step, playerId }) { table.remove(socket.data.token, step, playerId); },
     set(socket, { step, key, value }) { table.set(socket.data.token, step, key, value); },
+    choose(socket, { step, game }) { table.choose(socket.data.token, step, game); },
     start(socket, { step }) { table.start(socket.data.token, step); },
     act(socket, { step, action }) { table.act(socket.data.token, step, action); },
     resume(socket, { step }) { table.resume(socket.data.token, step); },
@@ -103,8 +108,8 @@ export async function createApp({ definition, dataFile, publicUrl, random, now, 
     close: () => closing ??= (async () => {
       clearInterval(readyTimer);
       await io.close(); // also closes the web server
-      game.close();
-      store.close();
+      for (const { game } of games) game?.close();
+      for (const s of new Set([store, ...games.map(g => g.store)])) s?.close();
     })()
   };
 }

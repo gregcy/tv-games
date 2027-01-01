@@ -48,7 +48,7 @@ async function render() {
     $('credit').textContent = view.credit;
   }
   if (!playing) { if (game) (await game).render(null); return; }
-  game ??= loadGame('tv', socket).then(m => m.mount($('game')));
+  game ??= loadGame('tv', view.gameId, socket).then(m => m.mount($('game')));
   const g = await game;
   if (view.game) g.render(view);
 }
