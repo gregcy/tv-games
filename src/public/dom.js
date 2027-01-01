@@ -12,5 +12,5 @@ export function h(tag, props = {}, ...children) {
   e.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
   return e;
 }
-/** Adds a stylesheet. Wait for it before measuring anything; a sheet that won't load holds nothing up. */
-export const useStyles = href => new Promise(done => document.head.append(h('link', { rel: 'stylesheet', href, onload: done, onerror: done })));
+/** Adds a stylesheet and returns its link. Wait for it before measuring anything; a sheet that won't load holds nothing up. */
+export const useStyles = href => new Promise(done => { const link = h('link', { rel: 'stylesheet', href, onload: () => done(link), onerror: () => done(link) }); document.head.append(link); });

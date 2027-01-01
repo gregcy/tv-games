@@ -29,9 +29,11 @@ input { width: 100%; margin-top: 8px; padding: 16px 18px; font-size: 26px; backg
 .people small { font-size: 17px; font-weight: 500; color: var(--stone); margin-left: 8px; }
 .setting { margin-top: 22px; border: 0; }
 .setting legend { font-weight: 700; margin-bottom: 8px; }
-.choices { display: flex; gap: 8px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .choices button { flex: 1; min-height: 52px; border-radius: 12px; border: 2px solid #555a6b; background: none; font-size: 18px; }
 .choices button[aria-pressed=true] { background: var(--ivory); border-color: var(--ivory); color: var(--lead); font-weight: 700; }
+
+.setting .why { margin-top: 8px; font-size: 17px; color: var(--stone); overflow-wrap: anywhere; }
 
 #offline { position: fixed; z-index: 5; inset: 0 0 auto; padding: max(10px, env(safe-area-inset-top)) 16px 10px; background: #ffe07a; color: var(--lead); font-weight: 700; text-align: center; }
 #notice { position: fixed; z-index: 6; left: 16px; right: 16px; bottom: max(20px, env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto; padding: 14px 18px; border-radius: 14px; background: var(--ivory); color: var(--lead); font-weight: 700; text-align: center; box-shadow: 0 6px 30px #000a; }

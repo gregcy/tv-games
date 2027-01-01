@@ -1,14 +1,17 @@
 // The phone page: joining, the lobby, staying connected. The game's own screens are loaded from /game/phone.js.
 import { io } from '/socket.io/socket.io.esm.min.js';
 import { h } from './dom.js';
-import { loadGame } from './load.js';
+import { openGame } from './load.js';
+import { createHost } from './host.js';
+import { watchMark } from './refresh.js';
 import { keepAwake } from './awake.js';
 import { tapGuard } from './taps.js';
 import { createShake } from './shake.js';
 
 const $ = id => document.getElementById(id);
 const socket = io({ reconnectionDelay: 300, reconnectionDelayMax: 2000, timeout: 5000 });
-let view = null, busy = false, screenName = '', refresh = null, game = null;
+let view = null, busy = false, screenName = '', refresh = null;
+const outdated = watchMark();
 
 const taps = tapGuard();
 document.addEventListener('click', e => { if (taps.tooSoon()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
@@ -52,7 +55,7 @@ function online(yes) { $('offline').hidden = yes; $('app').inert = !yes; }
 socket.on('connect', () => hello().then(() => online(true), () => { if (socket.connected) socket.disconnect().connect(); }));
 socket.on('disconnect', () => online(false));
 socket.on('connect_error', () => online(false));
-socket.on('view', v => { view = v; render(); });
+socket.on('view', v => { if (!outdated(v.mark)) { view = v; render(); } });
 
 // A phone that was locked may have lost its connection without noticing. Check at once instead of waiting.
 async function wake() {
@@ -65,6 +68,11 @@ document.addEventListener('visibilitychange', wake);
 addEventListener('pageshow', e => { if (e.persisted) wake(); });
 
 const awake = keepAwake(navigator.wakeLock), stayAwake = () => awake(Boolean(view?.you) && view.stage === 'playing');
+
+const host = createHost({
+  open: id => openGame({ page: 'phone', id, socket, options: { act, shake, newGame: () => ask('newGame', { step: view.step }) } }),
+  left() { shake.when(null); document.body.style.background = ''; }
+});
 
 // ---------- the screens ----------
 
@@ -79,9 +87,9 @@ const screens = {
       h('div', { class: 'foot', style: { marginTop: '18px' } }, h('button', { class: 'big' }, 'Join')), back);
     const update = () => {
       const away = view.players.filter(p => !p.connected), open = view.stage === 'lobby' && view.players.length < view.maxPlayers;
-      form.querySelector('h1').textContent = open ? 'Join the game' : view.stage === 'lobby' ? 'This game is full' : 'A game is already going';
+      form.querySelector('h1').textContent = view.problem ? view.problem : open ? 'Join the game' : view.stage === 'lobby' ? 'This game is full' : 'A game is already going';
       for (const e of [form.querySelector('label'), input, form.querySelector('.foot')]) e.hidden = !open;
-      back.replaceChildren(...(away.length ? [h('p', {}, open ? 'Already playing? Tap your name.' : 'If you were playing, tap your name to carry on.')] : open ? [] : [h('p', {}, 'Everyone in it is connected. Try again when it ends.')]),
+      back.replaceChildren(...(away.length ? [h('p', {}, open ? 'Already playing? Tap your name.' : 'If you were playing, tap your name to carry on.')] : open || view.problem ? [] : [h('p', {}, 'Everyone in it is connected. Try again when it ends.')]),
         ...away.map(p => button(`I’m ${p.name}`, async () => { const r = await ask('claim', { playerId: p.id }); if (r) remember(r.token); })));
     };
     return [form, update];
@@ -95,6 +103,9 @@ const screens = {
       options.push([b, key, value]);
       return b;
     }))));
+    const game = view.games.length > 1 && h('fieldset', { class: 'setting' }, h('legend', {}, 'Game'),
+      h('div', { class: 'choices' }, view.games.map(g => h('button', { type: 'button', disabled: Boolean(g.problem), 'aria-pressed': String(g.id === view.gameId), onclick: () => ask('choose', { step: view.step, game: g.id }) }, g.name))),
+      view.games.filter(g => g.problem).map(g => h('p', { class: 'why' }, `${g.name} can’t run: ${g.problem}`)));
     const update = () => {
       for (const [b, key, value] of options) b.setAttribute('aria-pressed', String(view.chosen[key] === value));
       people.replaceChildren(...view.players.map(p => h('li', {}, p.name, h('small', {}, p.id === view.you.id ? 'you' : p.connected ? '' : 'phone is away'),
@@ -104,13 +115,18 @@ const screens = {
       why.hidden = !why.textContent;
       start.disabled = missing > 0 || Boolean(view.notReady);
     };
-    return [h('div', { class: 'body top' }, h('h1', {}, 'You’re in'), people, settings),
+    return [h('div', { class: 'body top' }, h('h1', {}, 'You’re in'), people, game, settings),
       h('div', { class: 'foot' }, why, start, button('Leave', async () => { if (await ask('leave')) remember(null); }, 'quiet')), update];
   },
 
   resume() {
     return [h('div', { class: 'body' }, h('h1', {}, 'Welcome back'), h('p', {}, 'You have an unfinished game.')),
       h('div', { class: 'foot' }, button('Carry on', () => ask('resume', { step: view.step })), button('Start a new game', confirmNew, 'quiet')), () => {}];
+  },
+
+  broken() {
+    return [h('div', { class: 'body' }, h('h1', {}, view.problem), h('p', {}, 'Your game is kept until you start a new one.')),
+      h('div', { class: 'foot' }, button('Start a new game', confirmNew)), () => {}];
   }
 };
 
@@ -141,24 +157,22 @@ async function render() {
   document.title = view.gameName;
   stayAwake();
   const playing = view.you && (view.stage === 'playing' || view.stage === 'over');
-  $('bar').hidden = !playing; $('game').hidden = !playing; $('screen').hidden = playing;
+  $('bar').hidden = !playing; $('screen').hidden = playing;
   if ((view.stage === 'lobby' || !view.you) && $('menu').open) $('menu').close();
 
   if (playing) {
     screenName = ''; $('screen').replaceChildren();
     $('bar').querySelector('.me').textContent = view.you.name;
-    game ??= loadGame('phone', view.gameId, socket).then(m => m.mount($('game'), { act, shake, newGame: () => ask('newGame', { step: view.step }) }));
-    const g = await game; // the view may have moved on meanwhile
-    if (view.you && view.game) { const name = g.render(view); if (!$('menu').open) taps.showing(`${view.stage} ${name}`); }
+    const { stage, gameId } = view, drawn = await host.draw(view);
+    if (drawn && !$('menu').open) taps.showing(`${gameId} ${stage} ${drawn.name}`);
     return;
   }
-  document.body.style.background = '';
-  shake.when(null);
+  host.draw(null);
   if (!view.you && token && socket.connected) remember(null); // from a game that is no longer there
-  const name = !view.you ? 'join' : view.stage;
+  const screen = !view.you ? 'join' : view.stage, name = screen === 'lobby' ? `lobby ${view.gameId}` : screen; // each game has its own settings
   if (name !== screenName) {
-    const parts = screens[name](); refresh = parts.pop(); screenName = name;
-    $('screen').replaceChildren(...parts); scrollTo(0, 0);
+    const parts = screens[screen](), sameKind = screenName.startsWith('lobby') && screen === 'lobby'; refresh = parts.pop(); screenName = name;
+    const top = scrollY; $('screen').replaceChildren(...parts); scrollTo(0, sameKind ? top : 0);
   }
   refresh();
   if (!$('menu').open) taps.showing(name);
