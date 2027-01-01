@@ -52,6 +52,7 @@ class Refused extends Error { refused = true; }
 - Other games may be played in between. `mount` is called once; while another game or the lobby is showing, `root` is not in the page and your styles don't apply. Both come back for the next `render()`.
 - `act(action)` sends an action. Late and repeated taps are dropped.
 - On a phone, `render()` may return a name for the screen. When the name changes, taps don't count for half a second, so that a double tap can't press a button on the next screen.
+- For screens your game opens by itself, without the server, `/base/taps.js` has the same `tapGuard()`.
 - `shake.when(fn)` calls `fn` when the phone is shaken firmly; `shake.when(null)` stops that. Set it in every `render()`, so that a shake only counts when it means something. Always offer a button as well.
 - `shake.state` is `'on'`, `'off'`, or `'ask'`: then show a button that calls `shake.ask()`, because an iPhone only gives permission after a tap. `render()` is called again when the state changes. Phones only allow this over https.
 - `/base/dom.js` has `h(tag, props, ...children)` for building pages; text is always put in as text.
