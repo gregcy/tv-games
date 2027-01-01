@@ -1,23 +1,61 @@
-// The one table everybody sits at: who is playing, which stage we are in, and saving. It knows nothing about the network
-// or about any particular game.
+// The one table everybody sits at: who is playing, which game is chosen, which stage we are in, and saving. It knows nothing
+// about the network or about any particular game.
 import { randomUUID } from 'node:crypto';
 import { Refused } from './refused.js';
+import { upToDate } from './store.js';
 
 const LONGEST_NAME = 14, LONG_AWAY = 10 * 60_000;
+
+const whyBroken = ({ name, problem }) => `${name} can’t run: ${problem}`;
 
 function need(ok, message = "You can't do that now") { if (!ok) throw new Refused(message); }
 
 export class Table {
-  #definition; #game; #store; #now;
+  #games; #store; #now;
   #state;                   // everything that is saved
   #connected = new Set();   // player ids
   #awaySince;               // when the last phone left, or null while somebody is here
 
-  constructor({ definition, game, store, now }) {
-    this.#definition = definition; this.#game = game; this.#store = store; this.#now = now;
-    this.#state = store.load() ?? { step: 0, stage: 'lobby', asking: false, players: [], game: null, savedAt: now() };
+  /**
+   * `games` are { id, name, definition, game } or, when one can't run, { id, name, problem }. At least one can run.
+   * `first` is the game to choose, and `previous()` gives a table to take over, when nothing is saved yet.
+   */
+  constructor({ games, store, now, first, previous = () => null }) {
+    this.#games = games; this.#store = store; this.#now = now;
+    const saved = store.load() ?? previous(), usable = games.find(g => g.id === first && !g.problem)?.id ?? this.#anyGame();
+    this.#state = saved ? upToDate(saved, games[0].id) : { step: 0, stage: 'lobby', asking: false, players: [], gameId: usable, game: null, savedAt: now() };
+    if (this.#chosen.problem && this.#state.stage !== 'playing') this.#state = { ...this.#state, ...this.#lobby() };
     this.#awaySince = this.#state.savedAt;
   }
+
+  // ---------- which game ----------
+
+  /** The chosen game. It can only be one that can't run if it broke, or was taken away, while it was being played. */
+  get #chosen() {
+    const { gameId } = this.#state;
+    return this.#games.find(g => g.id === gameId) ?? { id: gameId, name: gameId, problem: 'it is not installed' };
+  }
+  get #definition() { return this.#chosen.definition ?? { settings: [], credit: '', minPlayers: 0, maxPlayers: 0 }; }
+  get #broken() { return Boolean(this.#chosen.problem); }
+  #anyGame() { return this.#games.find(g => !g.problem).id; }
+
+  /** Back to the lobby, with the same game if it can run. */
+  #lobby() { return { stage: 'lobby', asking: false, game: null, gameId: this.#broken ? this.#anyGame() : this.#state.gameId }; }
+
+  /** Why the chosen game can't start yet, or null. */
+  get notReady() { return this.#broken ? null : this.#chosen.game.ready(); }
+
+  choose(token, step, gameId) {
+    this.#turn(token, step);
+    need(this.#state.stage === 'lobby');
+    const entry = this.#games.find(g => g.id === gameId);
+    need(entry, 'That game is not here');
+    need(!entry.problem, whyBroken(entry));
+    this.#needRoom(entry);
+    this.#change({ gameId });
+  }
+
+  #needRoom({ name, definition }) { need(this.#state.players.length <= definition.maxPlayers, `${name} takes at most ${definition.maxPlayers} players`); }
 
   // ---------- players ----------
 
@@ -64,11 +102,12 @@ export class Table {
     const left = { players: players.filter(p => p !== player) };
     if (stage === 'lobby') need(!this.#connected.has(playerId), `${player.name}'s phone is still connected`);
     else {
-      need(stage === 'playing' && !asking);
-      need(this.#game.remove, "This game can't go on without a player");
+      need(stage === 'playing' && !asking && !this.#broken);
+      const { game: rules } = this.#chosen;
+      need(rules.remove, "This game can't go on without a player");
       need(players.length > minPlayers, `This game needs ${minPlayers} players. Start a new one instead.`);
-      left.game = this.#game.remove(game, playerId);
-      left.stage = this.#game.isOver(left.game) ? 'over' : 'playing';
+      left.game = rules.remove(game, playerId);
+      left.stage = rules.isOver(left.game) ? 'over' : 'playing';
     }
     this.#change(left);
     this.#connected.delete(playerId);
@@ -91,7 +130,8 @@ export class Table {
     this.#turn(token, step);
     need(this.#state.stage === 'lobby');
     need(this.#definition.settings.some(s => s.key === key && s.options.some(([v]) => v === value)));
-    this.#change({ settings: { ...this.#state.settings, [key]: value } });
+    const { settings, gameId } = this.#state;
+    this.#change({ settings: { ...settings, [gameId]: { ...settings?.[gameId], [key]: value } } });
   }
 
   start(token, step) {
@@ -99,20 +139,21 @@ export class Table {
     const { stage, players } = this.#state, { minPlayers } = this.#definition;
     need(stage === 'lobby');
     need(players.length >= minPlayers, `You need ${minPlayers} players to start`);
-    const reason = this.#game.ready();
+    this.#needRoom(this.#chosen);
+    const reason = this.notReady;
     need(!reason, reason);
-    this.#play(this.#game.start({ players: players.map(({ id, name, colour }) => ({ id, name, colour })), settings: this.#chosen() }));
+    this.#play(this.#chosen.game.start({ players: players.map(({ id, name, colour }) => ({ id, name, colour })), settings: this.#settings() }));
   }
 
   act(token, step, action) {
     const player = this.#turn(token, step), { stage, asking, game } = this.#state;
-    need(stage !== 'lobby' && !asking);
-    this.#play(this.#game.act(game, player.id, action));
+    need(stage !== 'lobby' && !asking && !this.#broken);
+    this.#play(this.#chosen.game.act(game, player.id, action));
   }
 
   resume(token, step) {
     this.#turn(token, step);
-    need(this.#state.asking);
+    need(this.#state.asking && !this.#broken);
     this.#change({ asking: false });
   }
 
@@ -120,30 +161,32 @@ export class Table {
   newGame(token, step) {
     this.#turn(token, step);
     need(this.#state.stage !== 'lobby');
-    this.#change({ stage: 'lobby', asking: false, game: null });
+    this.#change(this.#lobby());
   }
 
   // ---------- what a screen may see ----------
 
   view(viewer) {
-    const { step, stage, asking, players, game } = this.#state, d = this.#definition;
+    const { step, stage, asking, players, game } = this.#state, d = this.#definition, chosen = this.#chosen, broken = this.#broken;
     const you = viewer.kind === 'phone' ? this.player(viewer.token) : null;
     const shown = p => ({ id: p.id, name: p.name, colour: p.colour, connected: this.#connected.has(p.id) });
     return {
-      step, stage: asking ? 'resume' : stage,
-      gameName: d.name, credit: d.credit, minPlayers: d.minPlayers, maxPlayers: d.maxPlayers, settings: d.settings, chosen: this.#chosen(),
-      notReady: this.#game.ready(),
+      step, stage: broken ? 'broken' : asking ? 'resume' : stage,
+      gameId: chosen.id, games: this.#games.map(({ id, name, problem = null }) => ({ id, name, problem })), problem: broken ? whyBroken(chosen) : null,
+      gameName: chosen.name, credit: d.credit, minPlayers: d.minPlayers, maxPlayers: d.maxPlayers, settings: d.settings, chosen: this.#settings(),
+      notReady: this.notReady,
       players: players.map(shown),
-      canRemove: stage === 'playing' && !asking && players.length > d.minPlayers && Boolean(this.#game.remove),
+      canRemove: stage === 'playing' && !asking && !broken && players.length > d.minPlayers && Boolean(chosen.game.remove),
       you: you && shown(you),
-      game: game && this.#game.view(game, viewer.kind === 'phone' ? { kind: 'phone', playerId: you?.id ?? null } : { kind: 'tv' })
+      game: game && !broken ? chosen.game.view(game, viewer.kind === 'phone' ? { kind: 'phone', playerId: you?.id ?? null } : { kind: 'tv' }) : null
     };
   }
 
-  /** The settings in force: what was chosen, where that still exists, else the default. */
-  #chosen() {
+  /** The chosen game's settings in force: what was picked, where that still exists, else the default. */
+  #settings() {
+    const { settings, gameId } = this.#state;
     return Object.fromEntries(this.#definition.settings.map(({ key, options, default: usual }) =>
-      [key, options.find(([value]) => value === this.#state.settings?.[key])?.[0] ?? usual]));
+      [key, options.find(([value]) => value === settings?.[gameId]?.[key])?.[0] ?? usual]));
   }
 
   #seated(token) { const player = this.player(token); need(player, 'Join the game first'); return player; }
@@ -155,7 +198,7 @@ export class Table {
     return player;
   }
 
-  #play(game) { this.#change({ game, stage: this.#game.isOver(game) ? 'over' : 'playing' }); }
+  #play(game) { this.#change({ game, stage: this.#chosen.game.isOver(game) ? 'over' : 'playing' }); }
 
   #change(changes) {
     const next = { ...this.#state, ...changes, step: this.#state.step + 1, savedAt: this.#now() };

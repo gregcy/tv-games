@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import { openStore } from '../src/store.js';
 import { Table } from '../src/table.js';
 import buzzer from '../examples/buzzer/game.js';
+import counter from './games/counter/game.js';
 
 const TV = { kind: 'tv' }, phone = token => ({ kind: 'phone', token });
 const refused = (fn, message) => assert.throws(fn, e => e.refused === true && (!message || e.message === message));
 const MINUTE = 60_000;
 
-function setup({ store = openStore(':memory:'), clock = { now: 1_000_000 }, definition = buzzer, notReady } = {}) {
-  const make = () => new Table({ definition, game: definition.create({ notReady }), store, now: () => clock.now });
+const running = (definition, options) => ({ id: definition.id, name: definition.name, definition, game: definition.create(options) });
+const BAD = { id: 'bad', name: 'Bad', problem: 'a typo' };
+function setup({ store = openStore(':memory:'), clock = { now: 1_000_000 }, definition = buzzer, notReady, games = [running(definition, { notReady })], first, previous } = {}) {
+  const make = (now = games) => new Table({ games: now, first, previous, store, now: () => clock.now });
   return { store, clock, make, table: make() };
 }
 /** A running game with Ben and Ann, both connected. */
@@ -219,4 +222,100 @@ test('in the lobby only somebody whose phone is away can be removed', () => {
   table.setConnected(ann.playerId, false);
   table.remove(ben.token, step(), ann.playerId);
   assert.deepEqual(table.view(TV).players.map(p => p.name), ['Ben']);
+});
+
+// ---------- several games ----------
+
+const both = () => [running(buzzer), running(counter)];
+
+test('any phone chooses the game in the lobby, and everybody sees it', () => {
+  const { table } = setup({ games: both() }), ben = table.join('Ben'), ann = table.join('Ann'), step = () => table.view(TV).step;
+  assert.equal(table.view(TV).gameId, 'buzzer');
+  assert.deepEqual(table.view(TV).games, [{ id: 'buzzer', name: 'Buzzer', problem: null }, { id: 'counter', name: 'Counter', problem: null }]);
+  for (const id of ['nothing', undefined, '__proto__']) refused(() => table.choose(ann.token, step(), id));
+  refused(() => table.choose('nonsense', step(), 'counter'));
+  refused(() => table.choose(ann.token, step() - 1, 'counter'), 'stale');
+  table.choose(ann.token, step(), 'counter');
+  const v = table.view(phone(ben.token));
+  assert.deepEqual([v.gameId, v.gameName, v.maxPlayers, v.settings[0].key, v.chosen, v.players.map(p => p.name)], ['counter', 'Counter', 3, 'goal', { goal: '2' }, ['Ben', 'Ann']]);
+  table.start(ben.token, step());
+  assert.deepEqual(table.view(TV).game, { count: 0, goal: 2 });
+  refused(() => table.choose(ann.token, step(), 'buzzer'));
+});
+
+test('a game is not chosen for more people than it takes', () => {
+  const { table } = setup({ games: both() }), [a] = ['A', 'B', 'C', 'D'].map(name => table.join(name));
+  refused(() => table.choose(a.token, table.view(TV).step, 'counter'), 'Counter takes at most 3 players');
+  assert.equal(table.view(TV).gameId, 'buzzer');
+});
+
+test('each game keeps its own settings', () => {
+  const { table, make } = setup({ games: both() }), a = table.join('A'), step = () => table.view(TV).step;
+  table.choose(a.token, step(), 'counter');
+  table.set(a.token, step(), 'goal', '5');
+  table.choose(a.token, step(), 'buzzer');
+  assert.deepEqual(table.view(TV).chosen, {});
+  table.choose(a.token, step(), 'counter');
+  assert.deepEqual(table.view(TV).chosen, { goal: '5' });
+  assert.deepEqual([make().view(TV).gameId, make().view(TV).chosen], ['counter', { goal: '5' }]);
+});
+
+test('a game that can’t run is listed and not chosen', () => {
+  const { table } = setup({ games: [BAD, ...both()] }), a = table.join('A');
+  assert.deepEqual(table.view(TV).games[0], { id: 'bad', name: 'Bad', problem: 'a typo' });
+  refused(() => table.choose(a.token, table.view(TV).step, 'bad'), 'Bad can’t run: a typo');
+});
+
+test('the first choice is the one asked for, else the first that runs', () => {
+  for (const [first, id] of [['counter', 'counter'], ['bad', 'buzzer'], ['nowhere', 'buzzer'], [undefined, 'buzzer'], ['', 'buzzer']])
+    assert.equal(setup({ games: [BAD, ...both()], first }).table.view(TV).gameId, id);
+});
+
+test('an old table is taken over, with its settings', () => {
+  const old = (() => { const { table, store, ben } = playing(); assert.ok(table); return { ben, saved: store.load() }; })();
+  const { table } = setup({ games: both(), first: 'counter', previous: () => old.saved });
+  assert.deepEqual([table.view(TV).stage, table.view(TV).gameId, table.view(phone(old.ben.token)).you.name], ['playing', 'buzzer', 'Ben']);
+
+  const store = openStore(':memory:'); // one game, and a file from before
+  store.save({ step: 4, stage: 'lobby', asking: false, players: [], game: null, settings: { goal: '5' }, savedAt: 1 });
+  const alone = setup({ store, definition: counter, previous: () => assert.fail('there is a saved table') }).table.view(TV);
+  assert.deepEqual([alone.step, alone.gameId, alone.chosen], [4, 'counter', { goal: '5' }]);
+});
+
+test('when the chosen game can’t run, another takes its place', () => {
+  const broken = [running(counter), { id: 'buzzer', name: 'Buzzer', problem: 'a typo' }];
+  for (const over of [false, true]) {
+    const s = over ? playing({ games: both() }) : setup({ games: both() });
+    if (over) for (let i = 0; i < 3; i++) s.table.act(s.ben.token, s.step(), { type: 'buzz' }); else s.table.join('Ben');
+    assert.equal(s.table.view(TV).stage, over ? 'over' : 'lobby');
+    const v = s.make(broken).view(TV);
+    assert.deepEqual([v.stage, v.gameId, v.game, v.players[0].name], ['lobby', 'counter', null, 'Ben']);
+  }
+});
+
+test('a game that breaks while it is being played is kept until somebody starts a new one', () => {
+  for (const [problem, text] of [['a typo', 'Buzzer can’t run: a typo'], [null, 'buzzer can’t run: it is not installed']]) {
+    const s = playing({ games: both() }), { ben, ann, clock } = s;
+    s.table.act(ben.token, s.step(), { type: 'buzz' });
+    const broken = [...(problem ? [{ id: 'buzzer', name: 'Buzzer', problem }] : []), running(counter)];
+    const table = s.make(broken), step = () => table.view(TV).step, v = table.view(TV);
+    assert.deepEqual([v.stage, v.problem, v.game, v.gameId, v.canRemove, v.notReady], ['broken', text, null, 'buzzer', false, null]);
+    for (const attempt of [() => table.act(ben.token, step(), { type: 'buzz' }), () => table.resume(ben.token, step()), () => table.set(ben.token, step(), 'goal', '5'),
+      () => table.start(ben.token, step()), () => table.choose(ben.token, step(), 'counter'), () => table.remove(ben.token, step(), ann.playerId)]) refused(attempt);
+    const { token } = table.claim(ann.playerId);
+    assert.equal(table.view(phone(token)).you.name, 'Ann');
+
+    assert.deepEqual([s.make().view(TV).stage, s.make().view(TV).game.scores[ben.playerId], s.make().view(TV).problem], ['playing', 1, null]); // put right
+    clock.now += 11 * MINUTE;
+    const late = s.make(broken); late.arrive();
+    assert.equal(late.view(TV).stage, 'broken');
+    late.newGame(ben.token, late.view(TV).step);
+    assert.deepEqual([late.view(TV).stage, late.view(TV).gameId, late.view(TV).players.length], ['lobby', 'counter', 2]);
+  }
+});
+
+test('too many people for the game that took over: starting is refused, and nobody is thrown out', () => {
+  const s = setup({ games: both() }), [a] = ['A', 'B', 'C', 'D'].map(name => s.table.join(name)), table = s.make([running(counter)]);
+  refused(() => table.start(a.token, table.view(TV).step), 'Counter takes at most 3 players');
+  assert.equal(table.view(TV).players.length, 4);
 });

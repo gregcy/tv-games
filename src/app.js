@@ -13,7 +13,7 @@ const PAGES = fileURLToPath(new URL('./public/', import.meta.url));
 export async function createApp({ definition, dataFile, publicUrl, random, now, log, gameOptions = {}, readyEvery = 2000 }) {
   const store = openStore(dataFile);
   const game = definition.create({ ...gameOptions, db: store.db, random, now, log });
-  const table = new Table({ definition, game, store, now });
+  const table = new Table({ games: [{ id: definition.id, name: definition.name, definition, game }], store, now });
   const forTv = { joinUrl: publicUrl, qr: (await QRCode.toString(publicUrl, { type: 'svg', margin: 2 })).trim() };
 
   const web = express();
