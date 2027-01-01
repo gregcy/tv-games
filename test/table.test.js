@@ -11,8 +11,8 @@ const MINUTE = 60_000;
 
 const running = (definition, options) => ({ id: definition.id, name: definition.name, definition, game: definition.create(options) });
 const BAD = { id: 'bad', name: 'Bad', problem: 'a typo' };
-function setup({ store = openStore(':memory:'), clock = { now: 1_000_000 }, definition = buzzer, notReady, games = [running(definition, { notReady })], first, previous } = {}) {
-  const make = (now = games) => new Table({ games: now, first, previous, store, now: () => clock.now });
+function setup({ store = openStore(':memory:'), clock = { now: 1_000_000 }, definition = buzzer, notReady, games = [running(definition, { notReady })], first, previous, log } = {}) {
+  const make = (now = games) => new Table({ games: now, first, previous, log, store, now: () => clock.now });
   return { store, clock, make, table: make() };
 }
 /** A running game with Ben and Ann, both connected. */
@@ -318,4 +318,25 @@ test('too many people for the game that took over: starting is refused, and nobo
   const s = setup({ games: both() }), [a] = ['A', 'B', 'C', 'D'].map(name => s.table.join(name)), table = s.make([running(counter)]);
   refused(() => table.start(a.token, table.view(TV).step), 'Counter takes at most 3 players');
   assert.equal(table.view(TV).players.length, 4);
+});
+
+test('a game that fails while it runs is no dead end', () => {
+  const log = []; let faulty = '';
+  const fails = name => { if (faulty === name) throw new Error('disk I/O error'); };
+  const definition = { ...buzzer, create: () => { const game = buzzer.create(); return { ...game, ready() { fails('ready'); return null; }, view(state) { fails('view'); return state; } }; } };
+  const s = setup({ games: [running(definition), running(counter)], log: m => log.push(m) }), { table } = s, ben = table.join('Ben'), step = () => table.view(TV).step;
+  table.join('Ann');
+  faulty = 'ready';
+  assert.deepEqual([table.view(TV).stage, table.view(TV).notReady, table.notReady], ['lobby', 'Buzzer can’t run: disk I/O error', 'Buzzer can’t run: disk I/O error']);
+  refused(() => table.start(ben.token, step()), 'Buzzer can’t run: disk I/O error');
+  faulty = '';
+  table.start(ben.token, step());
+  faulty = 'view';
+  const v = table.view(phone(ben.token));
+  assert.deepEqual([v.stage, v.problem, v.game, v.canRemove, v.you.name], ['broken', 'Buzzer can’t run: disk I/O error', null, false, 'Ben']);
+  table.view(TV);
+  assert.equal(log.length, 2); // each kind of trouble once, not for every screen
+  table.newGame(ben.token, step());
+  assert.equal(table.view(TV).stage, 'lobby');
+  table.choose(ben.token, step(), 'counter');
 });

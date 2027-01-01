@@ -53,7 +53,7 @@ const act = async action => { await ask('act', { step: view.step, action }); };
 function hello() { return socket.timeout(2000).emitWithAck('hello', { role: 'phone', token }); }
 function online(yes) { $('offline').hidden = yes; $('app').inert = !yes; }
 socket.on('connect', () => hello().then(() => online(true), () => { if (socket.connected) socket.disconnect().connect(); }));
-socket.on('disconnect', () => online(false));
+socket.on('disconnect', () => { $('menu').close(); online(false); }); // by the time we're back, its question may be about another game
 socket.on('connect_error', () => online(false));
 socket.on('view', v => { if (!outdated(v.mark)) { view = v; render(); } });
 
@@ -71,7 +71,7 @@ const awake = keepAwake(navigator.wakeLock), stayAwake = () => awake(Boolean(vie
 
 const host = createHost({
   open: id => openGame({ page: 'phone', id, socket, options: { act, shake, newGame: () => ask('newGame', { step: view.step }) } }),
-  left() { shake.when(null); document.body.style.background = ''; }
+  left() { $('menu').close(); shake.when(null); document.body.style.background = ''; }
 });
 
 // ---------- the screens ----------

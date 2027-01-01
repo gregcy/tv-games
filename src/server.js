@@ -17,7 +17,7 @@ if (first && !games.some(g => g.id === first)) log(`There is no game called “$
 
 const playable = games.filter(g => g.game);
 const app = playable.length
-  ? await createApp({ games, tableFile: dataFile('_table'), previous: () => lastTable(games, dataFile), first, // no game's id starts with _
+  ? await createApp({ games, tableFile: dataFile('_table'), previous: () => lastTable(games, dataFile, log), first, // no game's id starts with _
     mark: markOf([import.meta.dirname, ...games.map(g => g.folder)]), publicUrl, random: Math.random, now: Date.now, log })
   : createIdleApp(whyNoGame(games));
 app.http.listen(port, () => log(`Engine ${ENGINE}. ${playable.length ? 'Games: ' + playable.map(g => g.name).join(', ') : whyNoGame(games)}. Phones: ${publicUrl}   TV: ${publicUrl}/tv`));

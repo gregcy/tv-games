@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtempSync, rmSync, existsSync, mkdirSync, cpSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, mkdirSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,3 +70,12 @@ test('a broken game does not stop the others, and the log says why', () => serve
 test('when no game can run, the screens say why', () => serve({}, async get => {
   assert.match((await get('/tv'))[1], /bad can’t run: a typo/);
 }, dir => { mkdirSync(join(dir, 'games', 'bad'), { recursive: true }); writeFileSync(join(dir, 'games', 'bad', 'game.js'), 'throw new Error("a typo")'); return { GAMES_DIR: join(dir, 'games') }; }));
+
+test('a data file damaged further on stops neither the server nor the other games', () => serve({ GAME: 'buzzer' }, async (get, dir, { url }) => {
+  const tv = await screen(url, 'tv');
+  assert.deepEqual([tv.view.gameId, tv.view.games.find(g => g.id === 'buzzer').problem], ['counter', 'the disk is damaged']);
+  tv.close();
+}, bothGames(dir => {
+  const file = join(dir, 'games', 'buzzer', 'game.js');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('ready: () => notReady', "ready() { throw new Error('the disk is damaged'); }"));
+})));

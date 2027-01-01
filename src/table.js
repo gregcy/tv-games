@@ -11,7 +11,8 @@ const whyBroken = ({ name, problem }) => `${name} can’t run: ${problem}`;
 function need(ok, message = "You can't do that now") { if (!ok) throw new Refused(message); }
 
 export class Table {
-  #games; #store; #now;
+  #games; #store; #now; #log;
+  #reported = new Set();    // troubles already in the log
   #state;                   // everything that is saved
   #connected = new Set();   // player ids
   #awaySince;               // when the last phone left, or null while somebody is here
@@ -20,8 +21,8 @@ export class Table {
    * `games` are { id, name, definition, game } or, when one can't run, { id, name, problem }. At least one can run.
    * `first` is the game to choose, and `previous()` gives a table to take over, when nothing is saved yet.
    */
-  constructor({ games, store, now, first, previous = () => null }) {
-    this.#games = games; this.#store = store; this.#now = now;
+  constructor({ games, store, now, first, previous = () => null, log = () => {} }) {
+    this.#games = games; this.#store = store; this.#now = now; this.#log = log;
     const saved = store.load() ?? previous(), usable = games.find(g => g.id === first && !g.problem)?.id ?? this.#anyGame();
     this.#state = saved ? upToDate(saved, games[0].id) : { step: 0, stage: 'lobby', asking: false, players: [], gameId: usable, game: null, savedAt: now() };
     if (this.#chosen.problem && this.#state.stage !== 'playing') this.#state = { ...this.#state, ...this.#lobby() };
@@ -43,7 +44,17 @@ export class Table {
   #lobby() { return { stage: 'lobby', asking: false, game: null, gameId: this.#broken ? this.#anyGame() : this.#state.gameId }; }
 
   /** Why the chosen game can't start yet, or null. */
-  get notReady() { return this.#broken ? null : this.#chosen.game.ready(); }
+  get notReady() {
+    if (this.#broken) return null;
+    try { return this.#chosen.game.ready(); } catch (e) { return this.#trouble('ready', e); }
+  }
+
+  /** A game failed where nobody asked it for anything, so there is no phone to tell. Logs it once and returns the text for the screens. */
+  #trouble(where, e) {
+    const { id, name } = this.#chosen, key = `${id} ${where} ${e?.message}`;
+    if (!this.#reported.has(key)) { this.#reported.add(key); this.#log(e?.stack ?? String(e)); }
+    return whyBroken({ name, problem: String(e?.message || e) });
+  }
 
   choose(token, step, gameId) {
     this.#turn(token, step);
@@ -167,18 +178,23 @@ export class Table {
   // ---------- what a screen may see ----------
 
   view(viewer) {
-    const { step, stage, asking, players, game } = this.#state, d = this.#definition, chosen = this.#chosen, broken = this.#broken;
+    const { step, stage, asking, players, game } = this.#state, d = this.#definition, chosen = this.#chosen;
     const you = viewer.kind === 'phone' ? this.player(viewer.token) : null;
     const shown = p => ({ id: p.id, name: p.name, colour: p.colour, connected: this.#connected.has(p.id) });
+    let problem = this.#broken ? whyBroken(chosen) : null, seen = null;
+    if (game && !problem) {
+      try { seen = chosen.game.view(game, viewer.kind === 'phone' ? { kind: 'phone', playerId: you?.id ?? null } : { kind: 'tv' }); }
+      catch (e) { problem = this.#trouble('view', e); }
+    }
     return {
-      step, stage: broken ? 'broken' : asking ? 'resume' : stage,
-      gameId: chosen.id, games: this.#games.map(({ id, name, problem = null }) => ({ id, name, problem })), problem: broken ? whyBroken(chosen) : null,
+      step, stage: problem ? 'broken' : asking ? 'resume' : stage,
+      gameId: chosen.id, games: this.#games.map(({ id, name, problem = null }) => ({ id, name, problem })), problem,
       gameName: chosen.name, credit: d.credit, minPlayers: d.minPlayers, maxPlayers: d.maxPlayers, settings: d.settings, chosen: this.#settings(),
       notReady: this.notReady,
       players: players.map(shown),
-      canRemove: stage === 'playing' && !asking && !broken && players.length > d.minPlayers && Boolean(chosen.game.remove),
+      canRemove: stage === 'playing' && !asking && !problem && players.length > d.minPlayers && Boolean(chosen.game.remove),
       you: you && shown(you),
-      game: game && !broken ? chosen.game.view(game, viewer.kind === 'phone' ? { kind: 'phone', playerId: you?.id ?? null } : { kind: 'tv' }) : null
+      game: seen
     };
   }
 

@@ -7,6 +7,7 @@ import { findGames, startGames, lastTable, whyNoGame } from '../src/games.js';
 import { openStore } from '../src/store.js';
 
 const good = (id, more = '') => `export default { engine: 1, id: '${id}', name: 'Game ${id}', credit: '', minPlayers: 2, maxPlayers: 2, settings: [], publicDir: new URL('./public/', import.meta.url), create() {} ${more} };`;
+const RUNS = '({ ready: () => null, start() {}, act() {}, view() {}, isOver() {}, close() {} })';
 async function found(folders) {
   const dir = mkdtempSync(join(tmpdir(), 'games-'));
   try {
@@ -52,7 +53,7 @@ test('an id must be fit for an address', async () => {
 });
 
 test('a game that fails to start, or has a damaged file, does not stop another', () => started(
-  { one: good('one').replace('create() {}', 'create: () => ({})'), two: good('two').replace('create() {}', 'create() { throw new Error("no disk"); }'), three: good('three').replace('create() {}', 'create: () => ({})'), four: 'throw new Error("a typo")' },
+  { one: good('one').replace('create() {}', 'create: () => ' + RUNS), two: good('two').replace('create() {}', 'create() { throw new Error("no disk"); }'), three: good('three').replace('create() {}', 'create: () => ' + RUNS), four: 'throw new Error("a typo")' },
   dataFile => writeFileSync(dataFile('three'), 'not a database'.repeat(100)),
   games => {
     assert.deepEqual(games.map(g => [g.id, Boolean(g.game)]), [['four', false], ['one', true], ['three', false], ['two', false]]);
@@ -61,7 +62,7 @@ test('a game that fails to start, or has a damaged file, does not stop another',
   }));
 
 test('the table saved last is taken over, whichever game it was in', () => started(
-  { one: good('one').replace('create() {}', 'create: () => ({})'), two: 'throw new Error("a typo")', three: 'throw new Error("a typo")', four: 'throw new Error("a typo")' },
+  { one: good('one').replace('create() {}', 'create: () => ' + RUNS), two: 'throw new Error("a typo")', three: 'throw new Error("a typo")', four: 'throw new Error("a typo")' },
   dataFile => {
     saveIn(dataFile('one'), { step: 3, stage: 'lobby', players: [], savedAt: 5 });
     saveIn(dataFile('two'), { step: 8, stage: 'playing', players: [], settings: { length: 'short' }, savedAt: 9 });
@@ -79,3 +80,27 @@ test('why there is no game to play', () => {
   assert.equal(whyNoGame([]), 'No game is installed yet');
   assert.equal(whyNoGame([{ id: 'one', name: 'One', problem: 'a typo' }]), 'One can’t run: a typo');
 });
+
+const withCreate = (id, create) => good(id).replace('create() {}', create);
+
+test('a mistake in a game is noticed when it starts, and does not stop another', () => started({
+  a: withCreate('a', 'create() {}'), b: withCreate('b', `create: () => ({ ...${RUNS}, view: undefined })`),
+  c: withCreate('c', 'create: () => ' + RUNS).replace("new URL('./public/', import.meta.url)", "'./public/'"),
+  d: withCreate('d', `create: () => ({ ...${RUNS}, ready() { throw new Error('database disk image is malformed'); } })`),
+  e: withCreate('e', 'create() { throw new Error(); }'), f: withCreate('f', 'create: () => ' + RUNS)
+}, () => {}, games => {
+  assert.deepEqual(games.map(g => Boolean(g.game)), [false, false, false, false, false, true]);
+  assert.equal(games[0].problem, 'create() does not return: ready, start, act, view, isOver, close');
+  assert.equal(games[1].problem, 'create() does not return: view');
+  assert.equal(games[3].problem, 'database disk image is malformed');
+  for (const g of games.slice(0, 5)) assert.ok(g.problem);
+}));
+
+test('an old table that can’t be read is logged and passed over', () => started({ one: withCreate('one', 'create: () => ' + RUNS), two: withCreate('two', 'create: () => ' + RUNS) }, dataFile => {
+  saveIn(dataFile('two'), { step: 1, stage: 'lobby', players: [], savedAt: 1 });
+  const store = openStore(dataFile('one')); store.db.exec("INSERT INTO saved VALUES (1, 'not json')"); store.close();
+}, (games, dataFile) => {
+  const log = [];
+  assert.equal(lastTable(games, dataFile, m => log.push(m)).gameId, 'two');
+  assert.match(log.join(), /one/);
+}));
