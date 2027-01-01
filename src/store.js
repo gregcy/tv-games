@@ -6,7 +6,8 @@ import { dirname } from 'node:path';
 export function openStore(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS saved (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)`);
+  try { db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS saved (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL)`); }
+  catch (e) { db.close(); throw e; }
   return {
     db,
     load() { const row = db.prepare('SELECT value FROM saved WHERE id = 1').get(); return row ? JSON.parse(row.value) : null; },
@@ -14,3 +15,6 @@ export function openStore(file) {
     close() { db.close(); }
   };
 }
+
+/** A table from before there were several games didn't say which one it was for, and had only that game's settings. */
+export const upToDate = (saved, id) => saved.gameId ? saved : { ...saved, gameId: id, settings: { [id]: saved.settings ?? {} } };

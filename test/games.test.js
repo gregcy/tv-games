@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findGames, chooseGame } from '../src/games.js';
+import { findGames, startGames, lastTable, whyNoGame } from '../src/games.js';
+import { openStore } from '../src/store.js';
 
 const good = (id, more = '') => `export default { engine: 1, id: '${id}', name: 'Game ${id}', credit: '', minPlayers: 2, maxPlayers: 2, settings: [], publicDir: new URL('./public/', import.meta.url), create() {} ${more} };`;
 async function found(folders) {
@@ -14,25 +15,26 @@ async function found(folders) {
   } finally { rmSync(dir, { recursive: true }); }
 }
 
-test('the only game is played, and other folders are ignored', async () => {
-  const games = await found({ one: good('one'), notes: null });
-  assert.equal(games.length, 1);
-  assert.equal(chooseGame(games).definition.name, 'Game one');
+/** Starts games with a data folder of their own, which `prepare` may fill first. */
+async function started(folders, prepare, check) {
+  const dir = mkdtempSync(join(tmpdir(), 'data-')), dataFile = id => join(dir, id + '.sqlite');
+  let games = [];
+  try {
+    prepare(dataFile);
+    games = startGames(await found(folders), { dataFile, random: Math.random, now: Date.now, log() {} });
+    await check(games, dataFile);
+  } finally { for (const g of games) g.store?.close(); rmSync(dir, { recursive: true }); }
+}
+function saveIn(file, table) { const store = openStore(file); store.save(table); store.close(); }
+
+test('every folder with a game.js is a game, and others are ignored', async () => {
+  const games = await found({ one: good('one'), notes: null, two: good('two') });
+  assert.deepEqual(games.map(g => [g.id, g.name, g.problem]), [['one', 'Game one', undefined], ['two', 'Game two', undefined]]);
+  assert.match(games[0].folder, /^\/.*\/one$/);
+  assert.deepEqual(await findGames('/no/such/folder'), []);
 });
 
-test('without a game there is a message instead', async () => {
-  assert.equal(chooseGame(await found({})).message, 'No game is installed yet');
-  assert.equal(chooseGame(await findGames('/no/such/folder')).message, 'No game is installed yet');
-});
-
-test('with several games, GAME chooses', async () => {
-  const games = await found({ one: good('one'), two: good('two') });
-  assert.equal(chooseGame(games).message, 'Several games are installed: one, two. Set GAME to choose one');
-  assert.equal(chooseGame(games, 'two').definition.id, 'two');
-  assert.equal(chooseGame(games, 'three').message, 'There is no game called “three” here');
-});
-
-test('a game that cannot run says why, and does not stop another', async () => {
+test('a game that cannot run says why', async () => {
   const cases = {
     future: ["export default { engine: 2, id: 'future' }", 'it needs engine 2, and this is engine 1'],
     broken: ['throw new Error("a typo")', 'a typo'],
@@ -40,6 +42,40 @@ test('a game that cannot run says why, and does not stop another', async () => {
     empty: ['export const x = 1', 'game.js has no default export'],
     half: ["export default { engine: 1, id: 'half', name: 'Half' }", 'it does not say: credit, minPlayers, maxPlayers, settings, publicDir, create']
   };
-  for (const [id, [code, why]] of Object.entries(cases)) assert.equal(chooseGame(await found({ [id]: code })).message, `“${id}” can’t run: ${why}`);
-  assert.equal(chooseGame(await found({ broken: cases.broken[0], one: good('one') })).definition.id, 'one');
+  for (const [id, [code, why]] of Object.entries(cases)) assert.equal((await found({ [id]: code }))[0].problem, why);
+  assert.deepEqual([(await found({ half: cases.half[0] }))[0].name, (await found({ broken: cases.broken[0] }))[0].name], ['Half', 'broken']);
+});
+
+test('an id must be fit for an address', async () => {
+  const [game] = await found({ 'My Game': good('My Game') });
+  assert.equal(game.problem, 'its folder’s name may only have small letters, numbers and dashes');
+});
+
+test('a game that fails to start, or has a damaged file, does not stop another', () => started(
+  { one: good('one').replace('create() {}', 'create: () => ({})'), two: good('two').replace('create() {}', 'create() { throw new Error("no disk"); }'), three: good('three').replace('create() {}', 'create: () => ({})'), four: 'throw new Error("a typo")' },
+  dataFile => writeFileSync(dataFile('three'), 'not a database'.repeat(100)),
+  games => {
+    assert.deepEqual(games.map(g => [g.id, Boolean(g.game)]), [['four', false], ['one', true], ['three', false], ['two', false]]);
+    assert.deepEqual([games[0].problem, games[3].problem, games[3].name], ['a typo', 'no disk', 'Game two']);
+    assert.ok(games[2].problem);
+  }));
+
+test('the table saved last is taken over, whichever game it was in', () => started(
+  { one: good('one').replace('create() {}', 'create: () => ({})'), two: 'throw new Error("a typo")', three: 'throw new Error("a typo")', four: 'throw new Error("a typo")' },
+  dataFile => {
+    saveIn(dataFile('one'), { step: 3, stage: 'lobby', players: [], savedAt: 5 });
+    saveIn(dataFile('two'), { step: 8, stage: 'playing', players: [], settings: { length: 'short' }, savedAt: 9 });
+    writeFileSync(dataFile('four'), 'not a database'.repeat(100));
+  },
+  (games, dataFile) => {
+    const table = lastTable(games, dataFile);
+    assert.deepEqual([table.gameId, table.savedAt, table.step, table.settings], ['two', 9, 8, { two: { length: 'short' } }]);
+    assert.deepEqual(lastTable(games.filter(g => g.id === 'one'), dataFile).settings, { one: {} });
+    assert.equal(lastTable(games.filter(g => g.id === 'three'), dataFile), null);
+    assert.ok(!existsSync(dataFile('three')));
+  }));
+
+test('why there is no game to play', () => {
+  assert.equal(whyNoGame([]), 'No game is installed yet');
+  assert.equal(whyNoGame([{ id: 'one', name: 'One', problem: 'a typo' }]), 'One can’t run: a typo');
 });
